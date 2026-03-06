@@ -1,0 +1,128 @@
+import "std/mem.zc"
+
+/// Reference counting pointer owning the data
+struct Rc<T> {
+    ctrl: RcControl<T>*;
+}
+
+
+/// Reference counted pointer not owning the data
+struct RcWeak<T> {
+    ctrl: RcControl<T>*;
+}
+
+
+/// Control block for managing the data lifetime
+struct RcControl<T> {
+    strong : usize;
+    weak   : usize;
+    value  : T;
+}
+
+
+impl Rc<T> {
+
+    /// Initialized to zero
+    fn new() -> Self {
+        let ctrl: RcControl<T>* = calloc(1, sizeof(TRcControl<T>));
+        ctrl.strong = 1;
+        return Self { ctrl: ctrl };
+    }
+
+    /// From a value
+    fn from_val(value: T) -> Self {
+        let ctrl: RcControl<T>* = malloc(sizeof(RcControl<T>));
+        ctrl.strong = 1;
+        ctrl.weak   = 0;
+        ctrl.value  = value;
+        return Self { ctrl: ctrl };
+    }
+
+    fn get(self) -> T* {
+        return &self.ctrl.value;
+    }
+    
+    fn is_null(self) -> bool {
+        return self.ctrl.strong == 0;
+    }
+
+}
+
+
+impl Clone for Rc<T> {
+    fn clone(self) -> Rc<T> {
+        self.ctrl.strong += 1;
+        return Self { ctrl: self.ctrl };
+    }
+}
+
+
+impl Drop for Rc<T> {
+    fn drop(self) {
+        // check if strong counter reaches zero
+        let ctrl = self.ctrl;
+        if ctrl.strong > 0 {
+            ctrl.strong -= 1;
+            if ctrl.strong == 0 {
+
+                // data is no longer owned by any pointer
+                ctrl.value.drop();
+
+                // if weak count is also zero, free the control block
+                if ctrl.weak == 0 {
+                    free(ctrl);
+                }
+            }
+        }
+    }
+}
+
+
+impl RcWeak<T> {
+
+    /// Null weak pointer
+    fn nil() -> Self {
+        return Self { ctrl: NULL };
+    }
+
+    /// From a owning pointer
+    fn from(ptr: Rc<T>) -> Self {
+        ptr.ctrl.weak += 1;
+        return Self { ctrl: ptr.ctrl };
+    }
+
+    fn get(self) -> T* {
+        return &self.ctrl.value;
+    }
+    
+    fn is_null(self) -> bool {
+        return self.ctrl.strong == 0;
+    }
+
+}
+
+
+impl Clone for RcWeak<T> {
+    fn clone(self) -> Rc<T> {
+        self.ctrl.weak += 1;
+        return Self { ctrl: self.ctrl };
+    }
+}
+
+
+impl Drop for RcWeak<T> {
+    fn drop(self) {
+        // check if strong counter reaches zero
+        let ctrl = self.ctrl;
+        if ctrl.weak > 0 {
+            ctrl.weak -= 1;
+
+            // if data is no longer owned by any pointer,
+            // delete the value and free the control block
+            if ctrl.strong == 0 && ctrl.weak == 0 {
+                ctrl.value.drop();
+                free(ctrl);
+            }
+        }
+    }
+}
